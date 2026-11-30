@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>강사 화면</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1 id="hTitle">강사 화면</h1>
+    <button id="btnBack" class="hidden">← 방 목록</button>
+    <button id="btnLogout" class="hidden">로그아웃</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- 로그인 -->
+  <section id="vLogin" class="card hidden">
+    <h2 style="margin-top:0">강사 로그인</h2>
+    <form id="fLogin">
+      <label for="email">이메일</label>
+      <input type="email" id="email" autocomplete="username" required>
+      <label for="pw">비밀번호</label>
+      <input type="password" id="pw" autocomplete="current-password" required>
+      <div class="row"><button class="primary big" type="submit">로그인</button></div>
+    </form>
+    <p class="muted">강사 계정은 Supabase 대시보드의 Authentication → Users에서 만듭니다.</p>
+  </section>
+
+  <!-- 방 목록 -->
+  <section id="vRooms" class="hidden">
+    <div class="card">
+      <form id="fRoom" class="row" style="margin-top:0">
+        <input type="text" id="roomTitle" placeholder="새 강의 방 이름 (예: 12/4 생성형 AI 실습)" required style="flex:1;min-width:200px">
+        <button class="primary" type="submit">방 만들기</button>
+      </form>
+    </div>
+    <div id="roomList"></div>
+  </section>
+
+  <!-- 방 상세 -->
+  <section id="vRoom" class="hidden">
+    <div class="card">
+      <div class="qr-box">
+        <div class="qr" id="qrSmall"></div>
+        <div style="flex:1;min-width:200px">
+          <div class="room-row"><span class="t" id="rTitle"></span><span class="badge" id="rBadge"></span></div>
+          <p class="link" id="rLink"></p>
+          <div class="row">
+            <button class="primary" id="btnQrFull">QR 크게 보기</button>
+            <button id="btnCopyLink">링크 복사</button>
+            <a class="btn" id="btnOpenStudent" target="_blank" rel="noopener">학생 화면 열기</a>
+            <button id="btnToggle"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <button id="tabText" class="on">텍스트 올리기</button>
+        <button id="tabFile">파일 올리기</button>
+      </div>
+      <form id="fText">
+        <label for="tTitle">제목 (선택)</label>
+        <input type="text" id="tTitle" placeholder="예: 실습 1 프롬프트">
+        <label for="tBody">내용</label>
+        <textarea id="tBody" required placeholder="학생들이 복사할 내용을 붙여넣으세요"></textarea>
+        <div class="row"><button class="primary big" type="submit">올리기</button></div>
+      </form>
+      <div id="fFile" class="hidden">
+        <label class="drop" id="drop" for="fileInput">
+          여기를 눌러 파일 선택 또는 끌어다 놓기<br>
+          <span class="muted">이미지, PDF, 엑셀, 한글 등 · 파일당 최대 <span id="maxMb"></span>MB · 여러 개 가능</span>
+        </label>
+        <input type="file" id="fileInput" multiple class="hidden">
+        <div class="progress" id="upProg"></div>
+      </div>
+    </div>
+
+    <h3>올린 자료 <span class="muted" id="itemCount"></span></h3>
+    <div id="itemList"></div>
+  </section>
+
+  <section id="vSetup" class="notice hidden">
+    <h2>설정이 필요해요</h2>
+    <p>config.js에 Supabase 주소와 anon 키를 넣어 주세요. README를 참고하세요.</p>
+  </section>
+</main>
+
+<div id="qrFull" class="hidden">
+  <div class="qr" id="qrBig"></div>
+  <div class="cap" id="qrCap"></div>
+  <button id="btnQrClose">닫기</button>
+</div>
+<div id="toast"></div>
+
+<script src="vendor/supabase.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const views = ['vLogin', 'vRooms', 'vRoom', 'vSetup'];
+  function show(v) { views.forEach(x => $(x).classList.toggle('hidden', x !== v)); }
+
+  if (!App.configured) { show('vSetup'); return; }
+  const sb = App.sb;
+  const cfg = App.cfg;
+  $('maxMb').textContent = cfg.MAX_FILE_MB;
+
+  let user = null;
+  let room = null;
+  let items = [];
+  let channel = null;
+
+  function qrSvg(text, cell) {
+    const q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    return q.createSvgTag({ cellSize: cell, margin: 2, scalable: true });
+  }
+
+  // ---------- 로그인 ----------
+  async function init() {
+    const { data } = await sb.auth.getSession();
+    user = data.session?.user || null;
+    route();
+  }
+  sb.auth.onAuthStateChange((_e, session) => {
+    const u = session?.user || null;
+    if ((u && u.id) !== (user && user.id)) { user = u; route(); }
+  });
+
+  $('fLogin').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pw').value });
+    if (error) App.toast('로그인 실패: 이메일이나 비밀번호를 확인하세요', 2500);
+  });
+  $('btnLogout').addEventListener('click', () => sb.auth.signOut());
+
+  function route() {
+    $('btnLogout').classList.toggle('hidden', !user);
+    if (!user) { closeRoom(); show('vLogin'); $('btnBack').classList.add('hidden'); return; }
+    const id = new URLSearchParams(location.search).get('room');
+    if (id) openRoom(id); else loadRooms();
+  }
+
+  // ---------- 방 목록 ----------
+  async function loadRooms() {
+    closeRoom();
+    history.replaceState(null, '', location.pathname);
+    show('vRooms');
+    $('btnBack').classList.add('hidden');
+    $('hTitle').textContent = '강의 방 목록';
+    const { data, error } = await sb.from('rooms').select('id,title,is_open,created_at,slug').order('created_at', { ascending: false });
+    if (error) { App.toast('불러오기 실패: ' + error.message, 3000); return; }
+    $('roomList').innerHTML = data.length ? data.map(r => `
+      <div class="card"><div class="room-row">
+        <span class="t">${App.esc(r.title)}</span>
+        <span class="badge ${r.is_open ? 'open' : ''}">${r.is_open ? '공개 중' : '닫힘'}</span>
+        <button class="primary" data-open="${r.id}">열기</button>
+      </div><div class="muted" style="margin-top:4px">${new Date(r.created_at).toLocaleString('ko-KR')}</div></div>`).join('')
+      : '<div class="empty">아직 만든 방이 없어요. 위에서 방을 만들어 보세요.</div>';
+  }
+  $('roomList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open]');
+    if (b) openRoom(b.dataset.open);
+  });
+  $('fRoom').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = $('roomTitle').value.trim();
+    if (!title) return;
+    const { data, error } = await sb.from('rooms').insert({ title, slug: App.randomSlug() }).select().single();
+    if (error) { App.toast('방 만들기 실패: ' + error.message, 3000); return; }
+    $('roomTitle').value = '';
+    openRoom(data.id);
+  });
+  $('btnBack').addEventListener('click', loadRooms);
+
+  // ---------- 방 상세 ----------
+  async function openRoom(id) {
+    const { data, error } = await sb.from('rooms').select('*').eq('id', id).single();
+    if (error) { App.toast('방을 찾을 수 없어요'); loadRooms(); return; }
+    closeRoom();
+    room = data;
+    history.replaceState(null, '', '?room=' + room.id);
+    show('vRoom');
+    $('btnBack').classList.remove('hidden');
+    $('hTitle').textContent = room.title;
+    renderRoomHeader();
+    channel = sb.channel(App.channelName(room.slug));
+    channel.subscribe();
+    await loadItems();
+  }
+  function closeRoom() {
+    if (channel) { sb.removeChannel(channel); channel = null; }
+    room = null;
+  }
+  function renderRoomHeader() {
+    const url = App.studentUrl(room.slug);
+    $('rTitle').textContent = room.title;
+    $('rBadge').textContent = room.is_open ? '공개 중' : '닫힘';
+    $('rBadge').className = 'badge' + (room.is_open ? ' open' : '');
+    $('rLink').textContent = url;
+    $('btnOpenStudent').href = url;
+    $('qrSmall').innerHTML = qrSvg(url, 4);
+    $('btnToggle').textContent = room.is_open ? '수업 종료 (방 닫기)' : '다시 공개하기';
+    $('btnToggle').className = room.is_open ? 'danger' : '';
+  }
+  function notify() {
+    if (channel) channel.send({ type: 'broadcast', event: 'refresh', payload: { t: Date.now() } });
+  }
+
+  $('btnCopyLink').addEventListener('click', async () => {
+    if (await App.copy(App.studentUrl(room.slug))) App.toast('링크를 복사했어요');
+  });
+  $('btnQrFull').addEventListener('click', () => {
+    $('qrBig').innerHTML = qrSvg(App.studentUrl(room.slug), 10);
+    $('qrCap').textContent = room.title + ' · 휴대폰 카메라로 찍어 주세요';
+    $('qrFull').classList.remove('hidden');
+  });
+  $('btnQrClose').addEventListener('click', () => $('qrFull').classList.add('hidden'));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('qrFull').classList.add('hidden'); });
+
+  $('btnToggle').addEventListener('click', async () => {
+    const next = !room.is_open;
+    if (!next && !confirm('방을 닫으면 학생들이 더 이상 자료를 볼 수 없어요. 닫을까요?')) return;
+    const { error } = await sb.from('rooms').update({ is_open: next }).eq('id', room.id);
+    if (error) { App.toast('변경 실패: ' + error.message, 3000); return; }
+    room.is_open = next;
+    renderRoomHeader();
+    notify();
+  });
+
+  // 탭
+  $('tabText').addEventListener('click', () => { $('tabText').classList.add('on'); $('tabFile').classList.remove('on'); $('fText').classList.remove('hidden'); $('fFile').classList.add('hidden'); });
+  $('tabFile').addEventListener('click', () => { $('tabFile').classList.add('on'); $('tabText').classList.remove('on'); $('fFile').classList.remove('hidden'); $('fText').classList.add('hidden'); });
+
+  // 텍스트 올리기
+  $('fText').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = $('tBody').value;
+    if (!body.trim()) return;
+    const { error } = await sb.from('items').insert({ room_id: room.id, kind: 'text', title: $('tTitle').value.trim() || null, body });
+    if (error) { App.toast('올리기 실패: ' + error.message, 3000); return; }
+    $('tBody').value = ''; $('tTitle').value = '';
+    App.toast('올렸어요');
+    notify();
+    loadItems();
+  });
+
+  // 파일 올리기
+  async function uploadFiles(files) {
+    const list = Array.from(files);
+    let done = 0, failed = 0;
+    for (const f of list) {
+      $('upProg').textContent = `올리는 중… (${done + failed + 1}/${list.length}) ${f.name}`;
+      if (f.size > cfg.MAX_FILE_MB * 1024 * 1024) { failed++; App.toast(`${f.name}: ${cfg.MAX_FILE_MB}MB를 넘어요`, 3000); continue; }
+      const ext = App.ext(f.name).replace(/[^a-z0-9]/g, '').slice(0, 10);
+      const path = `${room.id}/${crypto.randomUUID()}${ext ? '.' + ext : ''}`;
+      const up = await sb.storage.from(cfg.BUCKET).upload(path, f, { contentType: f.type || 'application/octet-stream', cacheControl: '3600' });
+      if (up.error) { failed++; App.toast(`${f.name}: 업로드 실패 (${up.error.message})`, 3000); continue; }
+      const { error } = await sb.from('items').insert({ room_id: room.id, kind: 'file', file_path: path, file_name: f.name, mime: f.type || null, size: f.size });
+      if (error) { failed++; await sb.storage.from(cfg.BUCKET).remove([path]); App.toast('저장 실패: ' + error.message, 3000); continue; }
+      done++;
+    }
+    $('upProg').textContent = `완료 ${done}개` + (failed ? `, 실패 ${failed}개` : '');
+    $('fileInput').value = '';
+    if (done) { notify(); loadItems(); }
+  }
+  $('fileInput').addEventListener('change', (e) => uploadFiles(e.target.files));
+  const drop = $('drop');
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => { if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); });
+
+  // 자료 목록
+  async function loadItems() {
+    const { data, error } = await sb.from('items').select('*').eq('room_id', room.id).order('created_at', { ascending: false });
+    if (error) { App.toast('불러오기 실패: ' + error.message, 3000); return; }
+    items = data;
+    $('itemCount').textContent = items.length ? `(${items.length}개)` : '';
+    const total = items.length;
+    $('itemList').innerHTML = total ? items.map((it, i) => {
+      const n = total - i;
+      if (it.kind === 'text') {
+        return `<div class="card" data-id="${it.id}">
+          <div class="card-head"><span class="num">#${n}</span><span class="t">${App.esc(it.title || '텍스트')}</span><span class="time">${App.time(it.created_at)}</span></div>
+          <pre class="body">${App.esc(it.body)}</pre>
+          <div class="row"><button data-edit="${it.id}">수정</button><button class="danger" data-del="${it.id}">삭제</button></div></div>`;
+      }
+      const kind = App.fileKind(it.file_name, it.mime);
+      return `<div class="card" data-id="${it.id}">
+        <div class="card-head"><span class="num">#${n}</span><span class="t">${App.esc(it.file_name)}</span><span class="time">${App.time(it.created_at)}</span></div>
+        ${kind === 'image' ? `<img class="preview" src="${App.publicUrl(it.file_path)}" alt="" style="max-height:200px">` : `<div class="muted">${App.size(it.size)}</div>`}
+        <div class="row"><a class="btn" href="${App.publicUrl(it.file_path, it.file_name)}">다운로드</a><button class="danger" data-del="${it.id}">삭제</button></div></div>`;
+    }).join('') : '<div class="empty">아직 올린 자료가 없어요.</div>';
+  }
+
+  $('itemList').addEventListener('click', async (e) => {
+    const d = e.target.closest('[data-del]');
+    if (d) {
+      const it = items.find(x => x.id === d.dataset.del);
+      if (!confirm('이 자료를 삭제할까요? 학생 화면에서도 사라집니다.')) return;
+      if (it.file_path) await sb.storage.from(cfg.BUCKET).remove([it.file_path]);
+      const { error } = await sb.from('items').delete().eq('id', it.id);
+      if (error) { App.toast('삭제 실패: ' + error.message, 3000); return; }
+      notify(); loadItems();
+      return;
+    }
+    const ed = e.target.closest('[data-edit]');
+    if (ed) {
+      const it = items.find(x => x.id === ed.dataset.edit);
+      const card = ed.closest('.card');
+      card.innerHTML = `
+        <label>제목</label><input type="text" class="eTitle" value="${App.esc(it.title || '')}">
+        <label>내용</label><textarea class="eBody">${App.esc(it.body)}</textarea>
+        <div class="row"><button class="primary" data-save="${it.id}">저장</button><button data-cancel>취소</button></div>`;
+      return;
+    }
+    const s = e.target.closest('[data-save]');
+    if (s) {
+      const card = s.closest('.card');
+      const { error } = await sb.from('items').update({ title: card.querySelector('.eTitle').value.trim() || null, body: card.querySelector('.eBody').value }).eq('id', s.dataset.save);
+      if (error) { App.toast('저장 실패: ' + error.message, 3000); return; }
+      App.toast('수정했어요'); notify(); loadItems();
+      return;
+    }
+    if (e.target.closest('[data-cancel]')) loadItems();
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>
