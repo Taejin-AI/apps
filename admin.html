@@ -38,9 +38,12 @@
         <button class="primary" type="submit">방 만들기</button>
       </form>
       <div class="row" style="margin-top:10px">
-        <button id="btnKhnp" type="button" style="flex:1">한수원 AI 활용교육 실습방 만들기 · 열기 (실습 프롬프트 10개 자동 등록)</button>
+        <button id="btnKhnp" type="button" style="flex:1">한수원 AI 활용교육 실습방 만들기 · 열기 (실습 프롬프트 자동 등록)</button>
       </div>
-      <p class="muted" style="margin:6px 0 0">학생 주소는 고정입니다 — taejin-ai.github.io/apps/khnp</p>
+      <div class="row" style="margin-top:8px">
+        <button id="btnKhnpSync" type="button" style="flex:1">한수원 실습방을 최신 프롬프트로 바꾸기 (교안 수정 반영)</button>
+      </div>
+      <p class="muted" style="margin:6px 0 0">학생 주소는 고정입니다 - taejin-ai.github.io/apps/khnp</p>
     </div>
     <div id="roomList"></div>
   </section>
@@ -211,6 +214,36 @@
       }
       App.toast('실습방을 만들고 프롬프트 ' + prompts.length + '개를 올렸어요', 3000);
       openRoom(r.id);
+    } finally { b.disabled = false; }
+  });
+
+  // 이미 만든 한수원 방을 최신 prompts.json으로 다시 맞춤 (제목이 'N교시'로 시작하는 카드만 교체)
+  $('btnKhnpSync').addEventListener('click', async () => {
+    const b = $('btnKhnpSync');
+    const found = await sb.from('rooms').select('id').eq('slug', KHNP_SLUG).maybeSingle();
+    if (!found.data) { App.toast('아직 실습방이 없어요. 위 버튼으로 먼저 만드세요', 3000); return; }
+    if (!confirm('제목이 "1교시 · 2교시 · 3교시"로 시작하는 카드를 지우고 최신 프롬프트로 다시 올립니다. 직접 추가한 다른 카드는 그대로 둡니다. 진행할까요?')) return;
+    b.disabled = true;
+    try {
+      const rid = found.data.id;
+      const res = await fetch('hansuwon/prompts.json', { cache: 'no-store' });
+      const prompts = await res.json();
+      const cur = await sb.from('items').select('id,title').eq('room_id', rid);
+      if (cur.error) { App.toast('불러오기 실패: ' + cur.error.message, 4000); return; }
+      const old = (cur.data || []).filter(it => /^\s*\d교시/.test(it.title || '')).map(it => it.id);
+      if (old.length) {
+        const del = await sb.from('items').delete().in('id', old);
+        if (del.error) { App.toast('삭제 실패: ' + del.error.message, 4000); return; }
+      }
+      for (let i = prompts.length - 1; i >= 0; i--) {
+        const p = prompts[i];
+        const ins = await sb.from('items').insert({ room_id: rid, kind: 'text', title: p.title, body: p.body });
+        if (ins.error) { App.toast('프롬프트 등록 실패: ' + ins.error.message, 4000); break; }
+        await new Promise(ok => setTimeout(ok, 30));
+      }
+      App.toast('최신 프롬프트 ' + prompts.length + '개로 바꿨어요', 3000);
+      await openRoom(rid);
+      notify();
     } finally { b.disabled = false; }
   });
 
