@@ -47,6 +47,11 @@ create policy items_owner_all on public.items
     and exists (select 1 from public.rooms r where r.id = room_id and r.owner = auth.uid())
   );
 
+-- 2-1) 테이블 권한 (2026년부터 Supabase는 새 테이블을 API에 자동으로 열어 주지 않습니다)
+-- 강사(로그인한 사용자)만 테이블을 다룰 수 있고, 어떤 행을 다룰지는 위 RLS 규칙이 정합니다.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.rooms, public.items to authenticated;
+
 -- 3) 학생용 조회 함수: QR 주소의 slug를 알아야만 조회 가능 -----------------
 create or replace function public.get_room(p_slug text)
 returns json
