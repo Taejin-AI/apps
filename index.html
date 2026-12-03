@@ -60,7 +60,7 @@
           <pre class="body${open}">${App.esc(it.body)}</pre>
           <div class="row">
             <button class="primary big" data-copy="${it.id}">복사하기</button>
-            ${/피클|붙여넣기/.test(it.title || '') ? '' : `<a class="btn big" href="https://claude.ai/new?q=${encodeURIComponent(it.body || '')}" target="_blank" rel="noopener">Claude로 열기</a>`}
+            ${/피클|API 키 넣기/.test(it.title || '') ? '' : `<a class="btn big" href="https://claude.ai/new?q=${encodeURIComponent(it.body || '')}" target="_blank" rel="noopener">Claude로 열기</a>`}
             ${long ? `<button data-toggle="${it.id}">${open ? '접기' : '전체 보기'}</button>` : ''}
           </div></section>`;
       }

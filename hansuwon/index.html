@@ -51,7 +51,7 @@ var list=document.getElementById('list');
 function esc(s){return s.replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
 CARDS.forEach(function(c,i){
   var el=document.createElement('section');el.className='card';el.setAttribute('data-sec',c.s);el.id='c'+c.id;
-  var go=c.app==='claude'?'<a class="go" href="https://claude.ai/new?q='+encodeURIComponent(c.p)+'" target="_blank" rel="noopener">Claude로 열기</a>':'';
+  var go=(c.app!=='pickle'&&c.id!=='2e')?'<a class="go" href="https://claude.ai/new?q='+encodeURIComponent(c.p)+'" target="_blank" rel="noopener">Claude로 열기</a>':'';
   el.innerHTML='<span class="tag">'+esc(c.tag)+'</span><h2>'+esc(c.t)+'</h2><p class="d">'+esc(c.d)+'</p>'+
    '<div class="btns">'+go+'<button class="cp" data-i="'+i+'" type="button">'+(c.app==='pickle'?'복사 → 피클에 붙여넣기':'복사')+'</button></div>'+
    '<details><summary>요청문 보기</summary><pre>'+esc(c.p)+'</pre></details>';
