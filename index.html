@@ -60,6 +60,7 @@
           <pre class="body${open}">${App.esc(it.body)}</pre>
           <div class="row">
             <button class="primary big" data-copy="${it.id}">복사하기</button>
+            ${/피클/.test(it.title || '') ? '' : `<a class="btn big" href="https://claude.ai/new?q=${encodeURIComponent(it.body || '')}" target="_blank" rel="noopener">Claude로 열기</a>`}
             ${long ? `<button data-toggle="${it.id}">${open ? '접기' : '전체 보기'}</button>` : ''}
           </div></section>`;
       }
@@ -95,6 +96,7 @@
     const json = JSON.stringify(data);
     if (json === lastJson) return;
     lastJson = json;
+    if (data.status === 'not_found' && slug === 'hansuwon-ai-2026') { location.replace('hansuwon/'); return; }
     if (data.status === 'not_found') { notice('방을 찾을 수 없어요', 'QR 코드를 다시 찍어 주세요.'); return; }
     if (data.status === 'closed') { titleEl.textContent = data.title; document.title = data.title; notice('수업이 끝났어요', '자료 공개가 종료되었습니다.'); return; }
     titleEl.textContent = data.title;

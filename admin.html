@@ -37,6 +37,10 @@
         <input type="text" id="roomTitle" placeholder="새 강의 방 이름 (예: 12/4 생성형 AI 실습)" required style="flex:1;min-width:200px">
         <button class="primary" type="submit">방 만들기</button>
       </form>
+      <div class="row" style="margin-top:10px">
+        <button id="btnKhnp" type="button" style="flex:1">한수원 AI 활용교육 실습방 만들기 · 열기 (실습 프롬프트 10개 자동 등록)</button>
+      </div>
+      <p class="muted" style="margin:6px 0 0">학생 주소는 고정입니다 — taejin-ai.github.io/apps/khnp</p>
     </div>
     <div id="roomList"></div>
   </section>
@@ -186,6 +190,29 @@
     openRoom(data.id);
   });
   $('btnBack').addEventListener('click', loadRooms);
+
+  // ---------- 한수원 실습방 (고정 주소 + 프롬프트 자동 등록) ----------
+  const KHNP_SLUG = 'hansuwon-ai-2026';
+  $('btnKhnp').addEventListener('click', async () => {
+    const b = $('btnKhnp'); b.disabled = true;
+    try {
+      const found = await sb.from('rooms').select('id').eq('slug', KHNP_SLUG).maybeSingle();
+      if (found.data) { openRoom(found.data.id); return; }
+      const res = await fetch('hansuwon/prompts.json', { cache: 'no-store' });
+      const prompts = await res.json();
+      const { data: r, error } = await sb.from('rooms').insert({ title: '한수원 AI 활용교육 실습방', slug: KHNP_SLUG }).select().single();
+      if (error) { App.toast('방 만들기 실패: ' + error.message, 4000); return; }
+      // 1교시 ①이 맨 위에 오도록 마지막 카드부터 올림
+      for (let i = prompts.length - 1; i >= 0; i--) {
+        const p = prompts[i];
+        const ins = await sb.from('items').insert({ room_id: r.id, kind: 'text', title: p.title, body: p.body });
+        if (ins.error) { App.toast('프롬프트 등록 실패: ' + ins.error.message, 4000); break; }
+        await new Promise(ok => setTimeout(ok, 30));
+      }
+      App.toast('실습방을 만들고 프롬프트 ' + prompts.length + '개를 올렸어요', 3000);
+      openRoom(r.id);
+    } finally { b.disabled = false; }
+  });
 
   // ---------- 방 상세 ----------
   async function openRoom(id) {
