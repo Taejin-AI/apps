@@ -159,3 +159,6 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 4px
 #qrFull .qr { line-height: 0; }
 #qrFull .qr img, #qrFull .qr svg { width: min(80vh, 90vw); height: min(80vh, 90vw); }
 #qrFull .cap { font-size: clamp(18px, 3vw, 32px); font-weight: 700; text-align: center; }
+
+.grip { cursor: grab; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 4px; user-select: none; touch-action: none; }
+.card.dragging { opacity: .45; outline: 2px dashed var(--muted); }
